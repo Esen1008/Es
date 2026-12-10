@@ -1,5 +1,27 @@
 import sqlite3
 import logging
+import os
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
+
+class KeepAliveHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is alive!")
+
+    # 屏蔽访问日志，防止刷屏
+    def log_message(self, format, *args):
+        pass
+
+def start_web_server():
+    port = int(os.environ.get("PORT", 10000))
+    server = HTTPServer(("0.0.0.0", port), KeepAliveHandler)
+    server.serve_forever()
+
+# 在后台线程启动网页服务，不阻塞 Telegram 机器人运行
+threading.Thread(target=start_web_server, daemon=True).start()
+
 from datetime import datetime
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
