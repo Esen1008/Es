@@ -321,7 +321,7 @@ async def show_payment_detail(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     
 support_url = f"https://t.me{SUPPORT_USERNAME.lstrip('@')}"
-    kb = InlineKeyboardMarkup(
+kb = InlineKeyboardMarkup(
         [
             [InlineKeyboardButton("联系客服发截图上分", url=support_url)],
             [InlineKeyboardButton("返回主菜单", callback_data="back_main")],
