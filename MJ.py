@@ -31,6 +31,8 @@ def init_db():
         conn.execute("CREATE TABLE IF NOT EXISTS resources (code TEXT PRIMARY KEY, price REAL, image_id TEXT, description TEXT, secret_content TEXT)")
         conn.execute("CREATE TABLE IF NOT EXISTS purchases (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, code TEXT, price REAL, buy_time TEXT)")
         conn.execute("CREATE TABLE IF NOT EXISTS payments (name TEXT PRIMARY KEY, number_info TEXT, image_id TEXT)")
+        conn.execute("CREATE TABLE IF NOT EXISTS balance_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, amount REAL, after_balance REAL, log_time TEXT)")
+
 
 def register_or_get_user(user_id: int, username: str) -> float:
     with closing(get_db()) as conn, conn:
@@ -536,15 +538,18 @@ async def admin_bal_amount(update: Update, context: ContextTypes.DEFAULT_TYPE):
         amt, uid = float(update.message.text.strip()), context.user_data["uid"]
         register_or_get_user(uid, "Unknown")
         bal = update_balance(uid, amt)
+        with closing(get_db()) as conn, conn:
+            conn.execute("INSERT INTO balance_logs (user_id, amount, after_balance, log_time) VALUES (?, ?, ?, ?)", (uid, amt, bal, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
         await update.message.reply_text(f"用户 <code>{uid}</code> 当前余额：<code>{bal:.2f}</code>", reply_markup=get_back_to_main_keyboard(), parse_mode=ParseMode.HTML)
         try:
-            await context.bot.send_message(chat_id=uid, text=f"<b>充值到账</b>：<code>{amt:.2f}</code>\n<b>当前余额</b>：<code>{bal:.2f}</code>", parse_mode=ParseMode.HTML)
+            await context.bot.send_message(chat_id=uid, text=f"<b>余额变动通知</b>：<code>{amt:+.2f}</code>\n<b>当前余额</b>：<code>{bal:.2f}</code>", parse_mode=ParseMode.HTML)
         except TelegramError:
             pass
         return ConversationHandler.END
     except ValueError:
         await update.message.reply_text("请输入纯数字：")
         return ADMIN_ADD_BAL_AMOUNT
+
 
 async def admin_broadcast_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not check_admin(update):
