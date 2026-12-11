@@ -325,6 +325,25 @@ kb = InlineKeyboardMarkup(
         [
             [InlineKeyboardButton("联系客服发截图上分", url=support_url)],
             [InlineKeyboardButton("返回主菜单", callback_data="back_main")],
+        ]async def show_payment_detail(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    pay_name = query.data.replace("pay_", "", 1)
+    info = get_payment(pay_name)
+    if not info:
+        await query.answer("该收款方式已失效或被删除！", show_alert=True)
+        return
+
+    await query.answer()
+    try:
+        await query.message.delete()
+    except TelegramError:
+        pass
+
+    support_url = f"https://t.me{SUPPORT_USERNAME.lstrip('@')}"
+    kb = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("联系客服发截图上分", url=support_url)],
+            [InlineKeyboardButton("返回主菜单", callback_data="back_main")],
         ]
     )
     caption_text = (
@@ -348,6 +367,7 @@ kb = InlineKeyboardMarkup(
             reply_markup=kb,
             parse_mode=ParseMode.HTML,
         )
+
 
 
 async def menu_tutorial(update: Update, context: ContextTypes.DEFAULT_TYPE):
