@@ -96,7 +96,7 @@ def esc(text: str) -> str:
     return html.escape(str(text)) if text else ""
 
 def is_admin(user_id: int) -> bool:
-    return user_id == ADMIN_ID
+    return user_id in ADMIN_IDS
 
 def check_admin(update: Update) -> bool:
     return bool(update.effective_user and is_admin(update.effective_user.id))
