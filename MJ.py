@@ -9,7 +9,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "你的_新BOT_TOKEN_请替换")
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "9026448304:AAFbFbJ_1HN4pJNVK2f7vAfUv2briPAGo4w")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "8217119221"))
 SUPPORT_USERNAME = os.environ.get("SUPPORT_USERNAME", "@YourSupportUsername")
 DB_PATH = os.environ.get("DB_PATH", "/data/shop_bot.db")
