@@ -305,7 +305,7 @@ async def menu_recharge(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-        ]async def show_payment_detail(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def show_payment_detail(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     pay_name = query.data.replace("pay_", "", 1)
     info = get_payment(pay_name)
