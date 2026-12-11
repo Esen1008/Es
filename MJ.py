@@ -10,7 +10,7 @@ logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s
 logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "9026448304:AAFbFbJ_1HN4pJNVK2f7vAfUv2briPAGo4w")
-ADMIN_ID = int(os.environ.get("ADMIN_ID", "8217119221"))
+ADMIN_IDS = [int(x.strip()) for x in os.environ.get("ADMIN_IDS", "8217119221,7390965648").split(",") if x.strip()]
 SUPPORT_USERNAME = os.environ.get("SUPPORT_USERNAME", "@YourSupportUsername")
 DB_PATH = os.environ.get("DB_PATH", "/data/shop_bot.db")
 
