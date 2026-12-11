@@ -306,9 +306,9 @@ async def menu_recharge(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
     async def show_payment_detail(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    pay_name = query.data.replace("pay_", "", 1)
-    info = get_payment(pay_name)
+        query = update.callback_query
+        pay_name = query.data.replace("pay_", "", 1)
+        info = get_payment(pay_name)
     if not info:
         await query.answer("该收款方式已失效或被删除！", show_alert=True)
         return
