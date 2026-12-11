@@ -291,7 +291,7 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     q = update.callback_query
     await q.answer()
-    kb = [[InlineKeyboardButton("资源", callback_data="admin_res_menu")], [InlineKeyboardButton("付款方式", callback_data="admin_pay_menu")], [InlineKeyboardButton("查看用户购买记录", callback_data="admin_all_orders")], [InlineKeyboardButton("用户手动上分", callback_data="admin_add_bal")], [InlineKeyboardButton("群发通告", callback_data="admin_broadcast")], [InlineKeyboardButton("注册用户列表", callback_data="admin_user_list")], [InlineKeyboardButton("返回主菜单", callback_data="back_main")]]
+    kb = [[InlineKeyboardButton("资源", callback_data="admin_res_menu")], [InlineKeyboardButton("付款方式", callback_data="admin_pay_menu")], [InlineKeyboardButton("查看用户购买记录", callback_data="admin_all_orders")],[InlineKeyboardButton("充值/扣款记录", callback_data="admin_bal_logs")], [InlineKeyboardButton("用户手动上分", callback_data="admin_add_bal")], [InlineKeyboardButton("群发通告", callback_data="admin_broadcast")], [InlineKeyboardButton("注册用户列表", callback_data="admin_user_list")], [InlineKeyboardButton("返回主菜单", callback_data="back_main")]]
     await safe_edit_or_send(update, context, "<b>管理员控制面板</b>", InlineKeyboardMarkup(kb))
 
 async def admin_res_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -583,7 +583,27 @@ async def admin_broadcast_send(update: Update, context: ContextTypes.DEFAULT_TYP
     await status_msg.edit_text(f"群发完毕！成功：<code>{ok}</code>，失败：<code>{fail}</code>", reply_markup=get_back_to_main_keyboard(), parse_mode=ParseMode.HTML)
     return ConversationHandler.END
 
+
+async def admin_balance_logs(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not check_admin(update):
+        return
+    q = update.callback_query
+    await q.answer()
+    with closing(get_db()) as conn:
+        rows = conn.execute("SELECT b.id, b.user_id, u.username, b.amount, b.after_balance, b.log_time FROM balance_logs b LEFT JOIN users u ON b.user_id = u.user_id ORDER BY b.id DESC LIMIT 30").fetchall()
+    if not rows:
+        text = "当前暂无任何充值或扣款记录。"
+    else:
+        lines = ["<b>最近 30 条充值/扣款记录：</b>\n"]
+        for r in rows:
+            uname = esc(r["username"]) if r["username"] else "无用户名"
+            lines.append(f"#{r['id']} | 用户: {uname} (<code>{r['user_id']}</code>)\n   变动: <code>{r['amount']:+.2f}</code> | 余额: {r['after_balance']:.2f} | 时间: {r['log_time']}")
+        text = "\n".join(lines)
+    await safe_edit_or_send(update, context, text, InlineKeyboardMarkup([[InlineKeyboardButton("返回管理面板", callback_data="admin_panel")]]))
+
+
 def main():
+
     init_db()
     app = Application.builder().token(BOT_TOKEN).build()
     conv = ConversationHandler(
