@@ -628,6 +628,7 @@ def main():
     app.add_handler(CallbackQueryHandler(admin_list_res, pattern="^admin_list_res$"))
     app.add_handler(CallbackQueryHandler(admin_pay_menu, pattern="^admin_pay_menu$"))
     app.add_handler(CallbackQueryHandler(admin_all_orders, pattern="^admin_all_orders$"))
+    app.add_handler(CallbackQueryHandler(admin_balance_logs, pattern="^admin_bal_logs$"))
     app.add_handler(CallbackQueryHandler(admin_user_list, pattern="^admin_user_list$"))
     app.add_handler(CallbackQueryHandler(menu_my_orders, pattern="^menu_my_orders$"))
     logger.info("机器人已启动...")
