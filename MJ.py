@@ -306,9 +306,9 @@ async def menu_recharge(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
     async def show_payment_detail(update: Update, context: ContextTypes.DEFAULT_TYPE):
-        query = update.callback_query
-        pay_name = query.data.replace("pay_", "", 1)
-        info = get_payment(pay_name)
+    query = update.callback_query
+    pay_name = query.data.replace("pay_", "", 1)
+    info = get_payment(pay_name)
     if not info:
         await query.answer("该收款方式已失效或被删除！", show_alert=True)
         return
@@ -320,35 +320,13 @@ async def menu_recharge(update: Update, context: ContextTypes.DEFAULT_TYPE):
         pass
 
     support_url = f"https://t.me{SUPPORT_USERNAME.lstrip('@')}"
-    kb = InlineKeyboardMarkup(
-        [
-            [InlineKeyboardButton("联系客服发截图上分", url=support_url)],
-            [InlineKeyboardButton("返回主菜单", callback_data="back_main")],
-        ]
-    )
-    caption_text = (
-        f"<b>{esc(info['name'])} 收款信息</b>\n\n"
-        f"<b>收款号码/账号：</b>\n<code>{esc(info['number_info'])}</code>\n\n"
-        f"转账完成后请截图联系客服上分。"
-    )
+    kb = InlineKeyboardMarkup([[InlineKeyboardButton("联系客服发截图上分", url=support_url)], [InlineKeyboardButton("返回主菜单", callback_data="back_main")]])
+    caption_text = f"<b>{esc(info['name'])} 收款信息</b>\n\n<b>收款号码/账号：</b>\n<code>{esc(info['number_info'])}</code>\n\n转账完成后请截图联系客服上分。"
 
     if info["image_id"]:
-        await context.bot.send_photo(
-            chat_id=query.from_user.id,
-            photo=info["image_id"],
-            caption=caption_text,
-            reply_markup=kb,
-            parse_mode=ParseMode.HTML,
-        )
+        await context.bot.send_photo(chat_id=query.from_user.id, photo=info["image_id"], caption=caption_text, reply_markup=kb, parse_mode=ParseMode.HTML)
     else:
-        await context.bot.send_message(
-            chat_id=query.from_user.id,
-            text=caption_text,
-            reply_markup=kb,
-            parse_mode=ParseMode.HTML,
-        )
-
-
+        await context.bot.send_message(chat_id=query.from_user.id, text=caption_text, reply_markup=kb, parse_mode=ParseMode.HTML)
 
 async def menu_tutorial(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.callback_query.answer()
