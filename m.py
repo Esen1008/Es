@@ -24,7 +24,6 @@ PAGE_SIZE = 5                      # 每页显示的商品数量
 logging.basicConfig(level=logging.INFO)
 
 def init_db():
-    # 确保目录存在（兼容本地测试和 Railway Volume）
     db_dir = os.path.dirname(DB_FILE)
     if db_dir and not os.path.exists(db_dir):
         os.makedirs(db_dir, exist_ok=True)
@@ -35,18 +34,34 @@ def init_db():
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     code TEXT,
                     photo_id TEXT,
-                    caption TEXT
+                    caption TEXT,
+                    channel_msg_id INTEGER
                 )''')
+    # 兼容旧数据库：自动补充 channel_msg_id 列
+    try:
+        c.execute("ALTER TABLE items ADD COLUMN channel_msg_id INTEGER")
+    except sqlite3.OperationalError:
+        pass
+
     c.execute('''CREATE TABLE IF NOT EXISTS settings (
                     key TEXT PRIMARY KEY,
                     value TEXT
                 )''')
-    c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('last_code', '')")
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('target_channel', '')")
     conn.commit()
     conn.close()
 
-def get_next_code(last_code: str) -> str:
+# --- 动态获取当前数据库最后一条存活的编号 ---
+def get_last_active_code() -> str:
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT code FROM items ORDER BY id DESC LIMIT 1")
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else ""
+
+def get_next_code() -> str:
+    last_code = get_last_active_code()
     if not last_code:
         return "A001"
     letter = last_code[0].upper()
@@ -82,9 +97,9 @@ def format_caption(raw_text: str, code: str) -> str:
 
 def private_menu():
     target = get_setting("target_channel") or "未绑定"
-    last_code = get_setting("last_code") or "无"
+    last_code = get_last_active_code() or "无"
     keyboard = [
-        [InlineKeyboardButton(f"📢 主频道: {target} | 最新: {last_code}", callback_data="status")],
+        [InlineKeyboardButton(f"📢 主频道: {target} | 当前最新: {last_code}", callback_data="status")],
         [InlineKeyboardButton("📋 查看 / 管理所有商品", callback_data="list_0")],
         [InlineKeyboardButton("📥 导出数据库备份 (.db)", callback_data="export_db")],
         [InlineKeyboardButton("🗑️ 清空所有历史记录", callback_data="confirm_clear")]
@@ -178,19 +193,25 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     photo_id = update.message.photo[-1].file_id
     raw_caption = update.message.caption or ""
 
-    last_code = get_setting("last_code")
-    new_code = get_next_code(last_code)
+    new_code = get_next_code()
     final_caption = format_caption(raw_caption, new_code)
 
     try:
-        await context.bot.send_photo(chat_id=int(target_channel), photo=photo_id, caption=final_caption)
+        # 发送到目标频道并获取消息对象以记录 message_id
+        sent_msg = await context.bot.send_photo(
+            chat_id=int(target_channel),
+            photo=photo_id,
+            caption=final_caption
+        )
         
         conn = sqlite3.connect(DB_FILE)
         c = conn.cursor()
-        c.execute("INSERT INTO items (code, photo_id, caption) VALUES (?, ?, ?)", (new_code, photo_id, final_caption))
+        c.execute(
+            "INSERT INTO items (code, photo_id, caption, channel_msg_id) VALUES (?, ?, ?, ?)",
+            (new_code, photo_id, final_caption, sent_msg.message_id)
+        )
         conn.commit()
         conn.close()
-        set_setting("last_code", new_code)
 
         await update.message.reply_text(
             f"✅ **已发布到主频道！**\n\n{final_caption}",
@@ -211,17 +232,32 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     new_price = update.message.text.strip()
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
-    c.execute("SELECT code, caption FROM items WHERE id = ?", (editing_id,))
+    c.execute("SELECT code, caption, channel_msg_id FROM items WHERE id = ?", (editing_id,))
     row = c.fetchone()
     
     if row:
-        code, old_caption = row
+        code, old_caption, channel_msg_id = row
         new_caption = re.sub(r'价格：.*', f'价格：{new_price}', old_caption)
         c.execute("UPDATE items SET caption = ? WHERE id = ?", (new_caption, editing_id))
         conn.commit()
         context.user_data.pop("editing_price_id", None)
+
+        # 顺便同步修改主频道里的原帖子文案
+        target_channel = get_setting("target_channel")
+        sync_note = ""
+        if target_channel and channel_msg_id:
+            try:
+                await context.bot.edit_message_caption(
+                    chat_id=int(target_channel),
+                    message_id=channel_msg_id,
+                    caption=new_caption
+                )
+                sync_note = "\n✅ 主频道里的原帖子价格也已同步更新！"
+            except Exception:
+                sync_note = "\n⚠️ 数据库已更新（主频道原帖可能已被手动删除，未同步修改）。"
+
         await update.message.reply_text(
-            f"✅ **{code} 价格已更新！**\n\n新文案预览：\n{new_caption}\n\n（注：以后同步到新频道时将使用此新价格）",
+            f"✅ **{code} 价格已更新！**\n\n新文案预览：\n{new_caption}{sync_note}",
             reply_markup=private_menu(),
             parse_mode="Markdown"
         )
@@ -308,7 +344,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     chat_id=chat_id,
                     document=f,
                     filename="products_backup.db",
-                    caption=f"📦 **Volume 数据库备份**\n当前路径：`{DB_FILE}`\n（可直接拖入 sqliteviewer.app 网页查看所有记录）",
+                    caption=f"📦 **Volume 数据库备份**\n当前路径：`{DB_FILE}`",
                     parse_mode="Markdown"
                 )
         except Exception as e:
@@ -341,7 +377,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         code, photo_id, caption = row
         kb = [
             [InlineKeyboardButton("✏️ 修改此商品价格", callback_data=f"editprice_{item_id}_{page}")],
-            [InlineKeyboardButton("🗑️ 删除此条记录", callback_data=f"delitem_{item_id}_{page}")],
+            [InlineKeyboardButton("🗑️ 删除此条记录（同步删频道帖子）", callback_data=f"delitem_{item_id}_{page}")],
             [InlineKeyboardButton("🔙 返回商品列表", callback_data=f"list_{page}")]
         ]
         await query.message.delete()
@@ -366,40 +402,79 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             parse_mode="Markdown"
         )
 
-    # 8. 删除单条商品记录
+    # 8. 删除单条商品记录（同步删除主频道对应消息）
     elif data.startswith("delitem_"):
         _, item_id, page = data.split("_")
         conn = sqlite3.connect(DB_FILE)
         c = conn.cursor()
-        c.execute("DELETE FROM items WHERE id = ?", (item_id,))
-        conn.commit()
+        c.execute("SELECT code, channel_msg_id FROM items WHERE id = ?", (item_id,))
+        row = c.fetchone()
+        
+        del_note = ""
+        if row:
+            code, channel_msg_id = row
+            c.execute("DELETE FROM items WHERE id = ?", (item_id,))
+            conn.commit()
+
+            # 尝试删除主频道对应的帖子
+            target_channel = get_setting("target_channel")
+            if target_channel and channel_msg_id:
+                try:
+                    await context.bot.delete_message(chat_id=int(target_channel), message_id=channel_msg_id)
+                    del_note = f"✅ **{code}** 已从数据库和主频道同步删除！"
+                except Exception:
+                    del_note = f"✅ **{code}** 已从数据库删除（主频道原帖可能已被手动删除）。"
+            else:
+                del_note = f"✅ **{code}** 已从数据库删除！"
+        else:
+            del_note = "⚠️ 记录不存在。"
+            
         conn.close()
 
         await query.message.delete()
         text, kb = build_list_page(int(page))
         await context.bot.send_message(
             chat_id=chat_id,
-            text=f"✅ 记录已删除！\n\n{text}",
+            text=f"{del_note}\n\n{text}",
             reply_markup=kb,
             parse_mode="Markdown"
         )
 
-    # 9. 清空全部确认与执行
+    # 9. 清空全部确认与执行（可选同步清空主频道）
     elif data == "confirm_clear":
         keyboard = [
-            [InlineKeyboardButton("⚠️ 确认清空（编号重置为A001）", callback_data="do_clear")],
+            [InlineKeyboardButton("⚠️ 仅清空数据库（保留主频道帖子）", callback_data="do_clear_db")],
+            [InlineKeyboardButton("💥 清空数据库 + 删光主频道帖子", callback_data="do_clear_all")],
             [InlineKeyboardButton("🔙 取消", callback_data="status")]
         ]
-        await query.edit_message_text("确定要删除所有历史商品记录吗？此操作不可恢复！", reply_markup=InlineKeyboardMarkup(keyboard))
+        await query.edit_message_text("请选择清空方式（编号都将重置为 `A001`）：", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="Markdown")
 
-    elif data == "do_clear":
+    elif data in ("do_clear_db", "do_clear_all"):
         conn = sqlite3.connect(DB_FILE)
         c = conn.cursor()
+        
+        if data == "do_clear_all":
+            target_channel = get_setting("target_channel")
+            if target_channel:
+                c.execute("SELECT channel_msg_id FROM items WHERE channel_msg_id IS NOT NULL")
+                msg_ids = [r[0] for r in c.fetchall()]
+                await query.edit_message_text(f"⏳ 正在清理主频道里的 {len(msg_ids)} 条帖子，请稍候...")
+                for mid in msg_ids:
+                    try:
+                        await context.bot.delete_message(chat_id=int(target_channel), message_id=mid)
+                        await asyncio.sleep(0.3)
+                    except Exception:
+                        pass
+
         c.execute("DELETE FROM items")
         conn.commit()
         conn.close()
-        set_setting("last_code", "")
-        await query.edit_message_text("🗑️ 历史记录已全部清空，编号已重置为 `A001`。", reply_markup=private_menu(), parse_mode="Markdown")
+        
+        msg_text = "🗑️ 数据库记录已全部清空，下一条编号已自动重置为 `A001`。"
+        if data == "do_clear_all":
+            await context.bot.send_message(chat_id=chat_id, text=msg_text, reply_markup=private_menu(), parse_mode="Markdown")
+        else:
+            await query.edit_message_text(msg_text, reply_markup=private_menu(), parse_mode="Markdown")
 
     # 10. 返回主控制台
     elif data == "status":
@@ -416,9 +491,8 @@ def main():
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, handle_text))
     app.add_handler(CallbackQueryHandler(button_handler))
     
-    print("频道管理机器人（Volume 备份版）已启动...")
+    print("频道管理机器人（双端同步版）已启动...")
     app.run_polling()
 
 if __name__ == "__main__":
     main()
-
