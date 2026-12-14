@@ -15,7 +15,7 @@ from telegram.ext import (
 )
 
 # ================= 配置区域 =================
-TOKEN = "9162034299:AAEcoIitclTYkh2KxoLyntrk6LJKLjLrekE"           # 替换为你的 Bot Token
+TOKEN = "9026448304:AAEd7XA6OLunFiVtLBZaVWgPlIP3q2mYuHg"           # 替换为你的 Bot Token
 ADMIN_ID = 8217119221               # 替换为你的 Telegram 数字 ID
 DB_FILE = "/data/products.db"      # 必须对应 Railway Volume 的 Mount Path
 PAGE_SIZE = 5                      # 每页显示的商品数量
