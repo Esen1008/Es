@@ -11,12 +11,11 @@ def load_data() -> dict:
     if os.path.exists(DATA_FILE):
         with open(DATA_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-            data.setdefault("next_num", len(data.get("posts", [])) + 1)
             data.setdefault("posts", [])
             data.setdefault("channels", {})
             data.setdefault("cs", "@默认客服号")
             return data
-    return {"next_num": 1, "posts": [], "channels": {}, "cs": "@默认客服号"}
+    return {"posts": [], "channels": {}, "cs": "@默认客服号"}
 
 def save_data(data: dict):
     if os.path.dirname(DATA_FILE):
@@ -36,11 +35,27 @@ def remove_emojis(text: str) -> str:
 def format_caption(text: str, new_code: str, cs_username: str) -> str:
     text = remove_emojis(text)
     text = re.sub(r'编号\s*[:：].*', '', text, flags=re.IGNORECASE)
-    text = re.sub(r'视频时长\s*[:：]', '时长：', text, flags=re.IGNORECASE)
-    text = re.sub(r'价格\s*[:：]\s*RM\s*\d+(?:\.\d+)?', '价钱：Rm5', text, flags=re.IGNORECASE)
-    text = re.sub(r'下单dd\s*[:：].*', f'客服：{cs_username}', text, flags=re.IGNORECASE)
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    return f"编号：{new_code}\n" + "\n".join(lines)
+    duration_line, price_line, cs_line, other_lines = "", "", "", []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.match(r'^(?:视频时长|时长)\s*[:：]', line, flags=re.IGNORECASE):
+            duration_line = re.sub(r'^(?:视频时长|时长)\s*[:：]\s*', '时长：', line, flags=re.IGNORECASE)
+        elif re.match(r'^(?:价格|价钱)\s*[:：]', line, flags=re.IGNORECASE):
+            price_line = "价钱：Rm5"
+        elif re.match(r'^(?:下单dd|客服)\s*[:：]', line, flags=re.IGNORECASE):
+            cs_line = f"客服：{cs_username}"
+        else:
+            other_lines.append(line)
+    result = other_lines + [f"编号：{new_code}"]
+    if duration_line:
+        result.append(duration_line)
+    if price_line:
+        result.append(price_line)
+    if cs_line:
+        result.append(cs_line)
+    return "\n".join(result)
 
 async def sync_channel(channel_id_str: str, context: ContextTypes.DEFAULT_TYPE) -> int:
     data = load_data()
@@ -68,7 +83,7 @@ async def handle_new_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await message.reply_text("请同时发送图片和文字说明。")
         return
     data = load_data()
-    current_num = data["next_num"]
+    current_num = len(data["posts"]) + 1
     new_code = f"A{current_num:03d}"
     photo_file_id = message.photo[-1].file_id
     cs_username = data.get("cs", "@默认客服号")
@@ -82,12 +97,12 @@ async def handle_new_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "num": current_num, "code": new_code, "photo_id": photo_file_id,
         "caption": new_caption, "archive_msg_id": archive_msg.message_id, "msg_ids": {}
     })
-    data["next_num"] = current_num + 1
     save_data(data)
     channel_ids = list(data["channels"].keys())
     for cid in channel_ids:
         await sync_channel(cid, context)
     await message.reply_text(f"已存入总仓库并同步到 {len(channel_ids)} 个频道\n编号：{new_code}\n客服：{cs_username}")
+
 async def handle_archive_edit(update: Update, context: ContextTypes.DEFAULT_TYPE):
     edited = update.edited_channel_post
     if not edited or edited.chat.id != ARCHIVE_CHANNEL_ID:
@@ -97,9 +112,8 @@ async def handle_archive_edit(update: Update, context: ContextTypes.DEFAULT_TYPE
     if not match:
         return
     target_code = match.group(1).upper()
-    body = re.sub(r'^编号\s*[:：]\s*A\d+\s*', '', raw_text, flags=re.IGNORECASE)
     data = load_data()
-    final_caption = format_caption(body, target_code, data.get("cs", "@默认客服号"))
+    final_caption = format_caption(raw_text, target_code, data.get("cs", "@默认客服号"))
     for post in data["posts"]:
         if post["code"] == target_code:
             post["caption"] = final_caption
@@ -142,8 +156,31 @@ async def cmd_delete_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception:
             pass
     data["posts"] = [p for p in data["posts"] if p["num"] != target_num]
+    for idx, post in enumerate(data["posts"], start=1):
+        if post["num"] != idx:
+            old_code = post["code"]
+            new_code = f"A{idx:03d}"
+            post["num"] = idx
+            post["code"] = new_code
+            post["caption"] = re.sub(rf'编号\s*[:：]\s*{old_code}\b', f'编号：{new_code}', post["caption"])
+            if post.get("archive_msg_id"):
+                try:
+                    await context.bot.edit_message_caption(chat_id=ARCHIVE_CHANNEL_ID, message_id=post["archive_msg_id"], caption=post["caption"])
+                    await asyncio.sleep(0.5)
+                except Exception:
+                    pass
+            for cid, msg_id in post.get("msg_ids", {}).items():
+                try:
+                    await context.bot.edit_message_caption(chat_id=int(cid), message_id=msg_id, caption=post["caption"])
+                    await asyncio.sleep(0.5)
+                except Exception:
+                    pass
+    total_now = len(data["posts"])
+    for cid in data["channels"]:
+        if data["channels"][cid] > total_now:
+            data["channels"][cid] = total_now
     save_data(data)
-    await message.reply_text(f"已彻底删除编号 A{target_num:03d}")
+    await message.reply_text(f"已删除原 A{target_num:03d}，后续编号已自动往前顺延，当前最新编号：A{total_now:03d}")
 
 async def cmd_set_cs(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.message
@@ -181,10 +218,11 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not message or message.from_user.id != ADMIN_ID:
         return
     data = load_data()
+    total = len(data["posts"])
     lines = [
         "当前系统状态",
         f"当前客服：{data.get('cs')}",
-        f"在库有效商品：{len(data['posts'])} 条（下一条编号 A{data.get('next_num', 1):03d}）",
+        f"在库有效商品：{total} 条（下一条编号 A{total + 1:03d}）",
         "",
         "各频道进度："
     ]
