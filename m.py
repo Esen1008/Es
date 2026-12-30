@@ -1,7 +1,4 @@
-import os
-import re
-import json
-import asyncio
+import os, re, json, asyncio
 from telegram import Update
 from telegram.ext import Application, MessageHandler, CommandHandler, filters, ContextTypes
 
@@ -28,14 +25,13 @@ def save_data(data: dict):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 def remove_emojis(text: str) -> str:
-    emoji_pattern = re.compile(
+    return re.sub(
         "[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF"
         "\U0001F700-\U0001F77F\U0001F780-\U0001F7FF\U0001F800-\U0001F8FF"
         "\U0001F900-\U0001F9FF\U0001FA00-\U0001FAFF\U00002190-\U000021FF"
         "\U00002600-\U000026FF\U00002700-\U000027BF\U0000FE00-\U0000FE0F\U0000200D]+",
-        flags=re.UNICODE
+        "", text, flags=re.UNICODE
     )
-    return emoji_pattern.sub("", text)
 
 def format_caption(text: str, new_code: str, cs_username: str) -> str:
     text = remove_emojis(text)
@@ -50,8 +46,6 @@ async def sync_channel(channel_id_str: str, context: ContextTypes.DEFAULT_TYPE) 
     data = load_data()
     current_progress = data["channels"].get(channel_id_str, 0)
     pending_posts = [p for p in data["posts"] if p["num"] > current_progress]
-    if not pending_posts:
-        return 0
     sent_count = 0
     for post in pending_posts:
         try:
@@ -94,7 +88,6 @@ async def handle_new_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for cid in channel_ids:
         await sync_channel(cid, context)
     await message.reply_text(f"已存入总仓库并同步到 {len(channel_ids)} 个频道\n编号：{new_code}\n客服：{cs_username}")
-
 async def handle_archive_edit(update: Update, context: ContextTypes.DEFAULT_TYPE):
     edited = update.edited_channel_post
     if not edited or edited.chat.id != ARCHIVE_CHANNEL_ID:
@@ -104,9 +97,9 @@ async def handle_archive_edit(update: Update, context: ContextTypes.DEFAULT_TYPE
     if not match:
         return
     target_code = match.group(1).upper()
-    body_without_code = re.sub(r'^编号\s*[:：]\s*A\d+\s*', '', raw_text, flags=re.IGNORECASE)
+    body = re.sub(r'^编号\s*[:：]\s*A\d+\s*', '', raw_text, flags=re.IGNORECASE)
     data = load_data()
-    final_caption = format_caption(body_without_code, target_code, data.get("cs", "@默认客服号"))
+    final_caption = format_caption(body, target_code, data.get("cs", "@默认客服号"))
     for post in data["posts"]:
         if post["code"] == target_code:
             post["caption"] = final_caption
@@ -198,6 +191,29 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
     lines.extend([f"- {cid} -> 已同步至 A{p:03d}" for cid, p in data["channels"].items()] or ["暂无绑定频道"])
     await message.reply_text("\n".join(lines))
 
+async def cmd_backup(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.message
+    if not message or message.from_user.id != ADMIN_ID:
+        return
+    if not os.path.exists(DATA_FILE):
+        await message.reply_text("当前还没有生成任何数据文件。")
+        return
+    with open(DATA_FILE, "rb") as f:
+        await message.reply_document(document=f, filename="channel_sync_data.json", caption="这是最新的数据库备份文件，请妥善保存。")
+
+async def handle_restore_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.message
+    if not message or message.from_user.id != ADMIN_ID or not message.document:
+        return
+    if message.document.file_name != "channel_sync_data.json":
+        await message.reply_text("文件名必须是 channel_sync_data.json 才能恢复。")
+        return
+    file = await message.document.get_file()
+    if os.path.dirname(DATA_FILE):
+        os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
+    await file.download_to_drive(DATA_FILE)
+    await message.reply_text("数据库文件已成功导入并恢复，发送 /status 可查看当前进度。")
+
 if __name__ == "__main__":
     app = Application.builder().token(BOT_TOKEN).build()
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO, handle_new_post))
@@ -206,5 +222,7 @@ if __name__ == "__main__":
     app.add_handler(CommandHandler("cs", cmd_set_cs, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("add", cmd_add_channel, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("status", cmd_status, filters=filters.ChatType.PRIVATE))
+    app.add_handler(CommandHandler("backup", cmd_backup, filters=filters.ChatType.PRIVATE))
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Document.ALL, handle_restore_file))
     print("机器人已启动...")
     app.run_polling()
