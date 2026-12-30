@@ -5,10 +5,10 @@ import asyncio
 from telegram import Update
 from telegram.ext import Application, MessageHandler, CommandHandler, filters, ContextTypes
 
-BOT_TOKEN = 9162034299:AAEcoIitclTYkh2KxoLyntrk6LJKLjLrekE
+BOT_TOKEN = "9162034299:AAEcoIitclTYkh2KxoLyntrk6LJKLjLrekE"
 ADMIN_ID = 8217119221
 ARCHIVE_CHANNEL_ID = -1005784661732
-DATA_FILE = "channel_sync_data.json"
+DATA_FILE = "/app/data/channel_sync_data.json"
 
 def load_data() -> dict:
     if os.path.exists(DATA_FILE):
